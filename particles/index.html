@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+</head>
+<body>
+<title>微观粒子实验台 · Micro Motion Lab</title>
+<style>
+  :root{
+    --bg:#04060c; --panel:rgba(8,14,26,.82); --line:#1d2a40;
+    --ink:#cfdae8; --dim:#64768c; --cyan:#59d2ff; --amber:#ffb454; --rose:#ff6f9d;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    background:var(--bg); color:var(--ink); overflow:hidden;
+    font-family:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Courier New",monospace;
+    touch-action:none; -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #c{position:fixed; inset:0; display:block}
+  /* ---------- HUD ---------- */
+  #hud{
+    position:fixed; top:max(12px,env(safe-area-inset-top)); left:max(12px,env(safe-area-inset-left));
+    z-index:5; padding:10px 14px; background:var(--panel); border:1px solid var(--line);
+    border-radius:4px; font-size:11px; line-height:1.9; letter-spacing:.08em;
+    backdrop-filter:blur(6px); pointer-events:none; min-width:172px;
+  }
+  #hud .eyebrow{color:var(--cyan); font-size:9px; letter-spacing:.34em; margin-bottom:4px}
+  #hud .row{display:flex; justify-content:space-between; gap:16px; color:var(--dim)}
+  #hud .row b{color:var(--ink); font-weight:400; font-variant-numeric:tabular-nums}
+  #hud .row b.hot{color:var(--amber)}
+  /* ---------- dock ---------- */
+  #dock{
+    position:fixed; left:50%; transform:translateX(-50%);
+    bottom:max(14px,env(safe-area-inset-bottom)); z-index:5;
+    width:min(520px,calc(100vw - 20px));
+    background:var(--panel); border:1px solid var(--line); border-radius:6px;
+    padding:12px 14px; display:flex; flex-direction:column; gap:12px;
+    backdrop-filter:blur(6px);
+  }
+  .seg{display:flex; gap:6px}
+  .seg button{
+    flex:1; font:inherit; font-size:12px; letter-spacing:.12em; padding:.72em 0;
+    background:transparent; color:var(--dim); border:1px solid var(--line);
+    border-radius:3px; cursor:pointer;
+  }
+  .seg button[aria-selected="true"]{
+    color:#06121e; background:var(--cyan); border-color:var(--cyan); font-weight:700;
+  }
+  .seg button:focus-visible, .act button:focus-visible, input:focus-visible{
+    outline:2px solid var(--amber); outline-offset:2px;
+  }
+  .trow{display:flex; align-items:center; gap:12px; font-size:11px; color:var(--dim); letter-spacing:.1em}
+  input[type=range]{
+    flex:1; -webkit-appearance:none; appearance:none; height:26px; background:transparent; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track{
+    height:4px; border-radius:2px;
+    background:linear-gradient(90deg,#2a5f8a,var(--cyan) 45%,var(--amber));
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:22px; height:22px; margin-top:-9px; border-radius:50%;
+    background:#e9f2fb; border:2px solid var(--cyan); box-shadow:0 0 10px rgba(89,210,255,.5);
+  }
+  input[type=range]::-moz-range-track{height:4px;border-radius:2px;
+    background:linear-gradient(90deg,#2a5f8a,var(--cyan) 45%,var(--amber));}
+  input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;
+    background:#e9f2fb;border:2px solid var(--cyan);}
+  .act{display:flex; gap:8px}
+  .act button{
+    flex:1; font:inherit; font-size:12px; letter-spacing:.14em; padding:.66em 0;
+    background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:3px; cursor:pointer;
+  }
+  .act button:active{background:rgba(89,210,255,.14)}
+  .act button.on{color:var(--cyan); border-color:var(--cyan)}
+  .act button:disabled{opacity:.35; cursor:default}
+  .hidden{display:none !important}
+  @media (max-height:560px){ #hud{display:none} }
+</style>
+
+<canvas id="c" aria-label="微观粒子运动模拟"></canvas>
+
+<div id="hud" aria-live="off">
+  <div class="eyebrow">SPECIMEN VIEW · 微观实验台</div>
+  <div class="row"><span>模式</span><b id="hMode">布朗运动</b></div>
+  <div class="row"><span>温度</span><b id="hT" class="hot">0.35</b></div>
+  <div class="row"><span>粒子数</span><b id="hN">0</b></div>
+  <div class="row"><span id="hKey">位移</span><b id="hVal">0</b></div>
+</div>
+
+<div id="dock">
+  <div class="seg" role="tablist" aria-label="模拟模式">
+    <button role="tab" data-m="brown" aria-selected="true">布朗运动</button>
+    <button role="tab" data-m="md" aria-selected="false">分子相变</button>
+    <button role="tab" data-m="diff" aria-selected="false">气体扩散</button>
+  </div>
+  <div class="trow">
+    <span>低温</span>
+    <input id="temp" type="range" min="0" max="100" value="35" aria-label="温度">
+    <span>高温</span>
+  </div>
+  <div class="act">
+    <button id="reset">重置</button>
+    <button id="trail" class="on">轨迹 开</button>
+    <button id="gate" class="hidden">抽掉隔板</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================= canvas ================= */
+const cvs=document.getElementById('c'), ctx=cvs.getContext('2d');
+let W=innerWidth, H=innerHeight, DPR=1;
+function fit(){
+  W=innerWidth; H=innerHeight; DPR=Math.min(devicePixelRatio||1,2);
+  cvs.width=W*DPR; cvs.height=H*DPR;
+  for(const p of PS){ p.x=Math.min(Math.max(p.x,p.r),W-p.r); p.y=Math.min(Math.max(p.y,p.r),H-p.r); }
+}
+addEventListener('resize',fit);
+
+/* ================= utils ================= */
+function rnd(a,b){return a+Math.random()*(b-a);}
+let gCache=null;
+function gauss(){
+  if(gCache!==null){const v=gCache;gCache=null;return v;}
+  let u=0,v=0; while(!u)u=Math.random(); while(!v)v=Math.random();
+  const m=Math.sqrt(-2*Math.log(u)), a=2*Math.PI*v;
+  gCache=m*Math.sin(a); return m*Math.cos(a);
+}
+/* elastic collision, e=1 */
+function bounce(a,b){
+  const dx=b.x-a.x, dy=b.y-a.y, min=a.r+b.r;
+  const d2=dx*dx+dy*dy; if(d2===0||d2>=min*min)return;
+  const d=Math.sqrt(d2), nx=dx/d, ny=dy/d, ov=min-d, tm=a.m+b.m;
+  a.x-=nx*ov*(b.m/tm); a.y-=ny*ov*(b.m/tm);
+  b.x+=nx*ov*(a.m/tm); b.y+=ny*ov*(a.m/tm);
+  const vn=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+  if(vn>=0)return;
+  const j=-2*vn/(1/a.m+1/b.m);
+  a.vx-=j*nx/a.m; a.vy-=j*ny/a.m;
+  b.vx+=j*nx/b.m; b.vy+=j*ny/b.m;
+}
+function walls(p,e){
+  if(p.x<p.r){p.x=p.r;p.vx=Math.abs(p.vx)*e;}
+  else if(p.x>W-p.r){p.x=W-p.r;p.vx=-Math.abs(p.vx)*e;}
+  if(p.y<p.r){p.y=p.r;p.vy=Math.abs(p.vy)*e;}
+  else if(p.y>H-p.r){p.y=H-p.r;p.vy=-Math.abs(p.vy)*e;}
+}
+
+/* ================= state ================= */
+let mode='brown', T=0.35, PS=[], tracer=null, trailOn=true, trail=[];
+let barrier=1, barrierGone=false;           // diffusion gate: 1 = full, 0 = removed
+const hM=document.getElementById('hMode'), hT=document.getElementById('hT'),
+      hN=document.getElementById('hN'), hK=document.getElementById('hKey'),
+      hV=document.getElementById('hVal');
+
+/* ---------- init per mode ---------- */
+function initBrown(){
+  PS=[]; trail=[];
+  tracer={x:W/2,y:H*.44,vx:0,vy:0,r:Math.min(26,W*.05+12),m:90,kind:'tracer'};
+  const n=300;
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2, s=brownSpeed()*rnd(.5,1.5);
+    let x,y;
+    do{ x=rnd(4,W-4); y=rnd(4,H-4); }
+    while((x-tracer.x)**2+(y-tracer.y)**2<(tracer.r+8)**2);
+    PS.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,r:2.4,m:1,kind:'mol'});
+  }
+}
+function brownSpeed(){ return 60+T*260; }
+
+const MD={a:6, sig:12, rc:19.2, kRep:2600, kAtt:950, gam:1.4};
+function initMD(){
+  PS=[];
+  const n=210, cols=Math.ceil(Math.sqrt(n*1.15)), s=MD.sig*1.02;
+  const ox=W/2-cols*s/2, oy=H*.46-(n/cols)*s*.44;
+  for(let i=0;i<n;i++){
+    const r=Math.floor(i/cols), c=i%cols;
+    PS.push({x:ox+c*s+(r%2)*s/2+rnd(-1,1), y:oy+r*s*.87+rnd(-1,1),
+             vx:0, vy:0, r:MD.a, m:1, kind:'md'});
+  }
+}
+function mdKT(){ return 50+T*T*20000; }
+
+function initDiff(){
+  PS=[]; barrier=1; barrierGone=false;
+  const per=165, s=()=>60+T*240;
+  for(let i=0;i<per;i++){
+    let a=Math.random()*Math.PI*2, v=s()*rnd(.5,1.5);
+    PS.push({x:rnd(6,W/2-14),y:rnd(6,H-6),vx:Math.cos(a)*v,vy:Math.sin(a)*v,r:3,m:1,kind:'A'});
+    a=Math.random()*Math.PI*2; v=s()*rnd(.5,1.5);
+    PS.push({x:rnd(W/2+14,W-6),y:rnd(6,H-6),vx:Math.cos(a)*v,vy:Math.sin(a)*v,r:3,m:1,kind:'B'});
+  }
+  gateBtn.disabled=false; gateBtn.textContent='抽掉隔板';
+}
+function reinit(){
+  if(mode==='brown')initBrown(); else if(mode==='md')initMD(); else initDiff();
+}
+
+/* ================= thermostat nudge for ideal gases ================= */
+function nudgeSpeeds(target,dt){
+  let sum=0,n=0;
+  for(const p of PS){ if(p.kind==='tracer')continue; sum+=Math.hypot(p.vx,p.vy); n++; }
+  const mean=sum/Math.max(1,n); if(mean<1)return;
+  const k=1+Math.min(.8,2.2*dt)*(target/mean-1);
+  for(const p of PS){ if(p.kind==='tracer')continue; p.vx*=k; p.vy*=k; }
+}
+
+/* ================= updates ================= */
+function stepBrown(dt){
+  nudgeSpeeds(brownSpeed(),dt);
+  for(const p of PS){
+    p.x+=p.vx*dt; p.y+=p.vy*dt; walls(p,1);
+    bounce(p,tracer);
+  }
+  tracer.x+=tracer.vx*dt; tracer.y+=tracer.vy*dt;
+  tracer.vx*=1-0.02*dt; tracer.vy*=1-0.02*dt;
+  walls(tracer,1);
+  if(trailOn){
+    trail.push(tracer.x,tracer.y);
+    if(trail.length>1200)trail.splice(0,2);
+  }
+}
+
+/* cell grid for MD */
+function stepMD(dt){
+  const {sig,rc,kRep,kAtt,gam}=MD, kT=mdKT();
+  const cs=rc, gw=Math.max(1,Math.ceil(W/cs)), gh=Math.max(1,Math.ceil(H/cs));
+  const grid=new Array(gw*gh); for(let i=0;i<grid.length;i++)grid[i]=null;
+  for(const p of PS){
+    p.ax=0; p.ay=0;
+    const gx=Math.min(gw-1,Math.max(0,p.x/cs|0)), gy=Math.min(gh-1,Math.max(0,p.y/cs|0));
+    const gi=gy*gw+gx; p.next=grid[gi]; grid[gi]=p; p.gx=gx; p.gy=gy;
+  }
+  for(const p of PS){
+    for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){
+      const gx=p.gx+ox, gy=p.gy+oy;
+      if(gx<0||gy<0||gx>=gw||gy>=gh)continue;
+      for(let q=grid[gy*gw+gx];q;q=q.next){
+        if(q.idx<=p.idx)continue; // each pair once
+        const dx=q.x-p.x, dy=q.y-p.y, d2=dx*dx+dy*dy;
+        if(d2>=rc*rc||d2===0)continue;
+        const d=Math.sqrt(d2), nx=dx/d, ny=dy/d;
+        let f=0;
+        if(d<sig)f=-kRep*(sig-d);              // repulsion pushes apart (negative = toward -n for p)
+        else f=kAtt*(d-sig)*(1-(d-sig)/(rc-sig)); // attraction pulls together
+        p.ax+=f*nx; p.ay+=f*ny;
+        q.ax-=f*nx; q.ay-=f*ny;
+      }
+    }
+  }
+  const kick=Math.sqrt(2*gam*kT*dt);
+  for(const p of PS){
+    p.vx+=p.ax*dt-gam*p.vx*dt+kick*gauss();
+    p.vy+=p.ay*dt-gam*p.vy*dt+kick*gauss();
+    const v2=p.vx*p.vx+p.vy*p.vy, vm=900;
+    if(v2>vm*vm){const s=vm/Math.sqrt(v2);p.vx*=s;p.vy*=s;}
+    p.x+=p.vx*dt; p.y+=p.vy*dt;
+    walls(p,.6);
+  }
+}
+
+function stepDiff(dt){
+  nudgeSpeeds(60+T*240,dt);
+  const bx=W/2, half=4, gateY=H*(1-barrier); // barrier occupies y > gateY
+  if(barrierGone&&barrier>0)barrier=Math.max(0,barrier-dt*.8);
+  for(const p of PS){
+    p.x+=p.vx*dt; p.y+=p.vy*dt; walls(p,1);
+    if(barrier>0&&p.y>gateY){
+      if(p.x>bx-half-p.r&&p.x<bx+half+p.r){
+        if(p.vx>0&&p.x<bx){p.x=bx-half-p.r;p.vx=-p.vx;}
+        else if(p.vx<0&&p.x>bx){p.x=bx+half+p.r;p.vx=-p.vx;}
+        else p.x=p.x<bx?bx-half-p.r:bx+half+p.r;
+      }
+    }
+  }
+}
+
+/* ================= drawing ================= */
+function drawBackdrop(){
+  ctx.fillStyle='#04060c'; ctx.fillRect(0,0,W,H);
+  const g=ctx.createRadialGradient(W/2,H*.44,0,W/2,H*.44,Math.max(W,H)*.72);
+  g.addColorStop(0,'#0b1626'); g.addColorStop(1,'#04060c');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  /* graticule */
+  ctx.strokeStyle='rgba(90,130,180,.10)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.arc(W/2,H*.44,Math.min(W,H)*.36,0,Math.PI*2); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(W/2-14,H*.44); ctx.lineTo(W/2+14,H*.44);
+  ctx.moveTo(W/2,H*.44-14); ctx.lineTo(W/2,H*.44+14);
+  ctx.stroke();
+  /* scale bar */
+  ctx.strokeStyle='rgba(160,190,220,.4)';
+  ctx.beginPath(); ctx.moveTo(16,H-40); ctx.lineTo(76,H-40);
+  ctx.moveTo(16,H-44); ctx.lineTo(16,H-36); ctx.moveTo(76,H-44); ctx.lineTo(76,H-36); ctx.stroke();
+  ctx.fillStyle='rgba(160,190,220,.5)'; ctx.font='10px ui-monospace,monospace';
+  ctx.textAlign='left'; ctx.fillText('100 nm',16,H-24);
+}
+function dot(x,y,r,col,halo){
+  ctx.fillStyle=halo; ctx.beginPath(); ctx.arc(x,y,r*2.2,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+}
+function speedCol(v){
+  /* slow blue -> pale -> warm */
+  const t=Math.min(1,v/300);
+  if(t<.5){const k=t/.5;return `rgb(${74+k*(223-74)|0},${168+k*(233-168)|0},${255-k*(255-244)|0})`;}
+  const k=(t-.5)/.5; return `rgb(${223+k*(255-223)|0},${233-k*(233-180)|0},${244-k*(244-84)|0})`;
+}
+function draw(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  drawBackdrop();
+  if(mode==='brown'){
+    /* trail */
+    if(trailOn&&trail.length>=4){
+      const seg=10, per=Math.ceil(trail.length/2/seg);
+      for(let s=0;s<seg;s++){
+        const st=s*per*2, en=Math.min(trail.length-2,(s+1)*per*2);
+        if(en<=st)continue;
+        ctx.strokeStyle=`rgba(255,111,157,${(0.06+0.5*(s/seg)).toFixed(3)})`;
+        ctx.lineWidth=2; ctx.beginPath();
+        ctx.moveTo(trail[st],trail[st+1]);
+        for(let i=st+2;i<=en;i+=2)ctx.lineTo(trail[i],trail[i+1]);
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle='rgba(89,210,255,.85)';
+    for(const p of PS){ ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill(); }
+    dot(tracer.x,tracer.y,tracer.r,'#ff6f9d','rgba(255,111,157,.14)');
+    ctx.fillStyle='#ffd3e1'; ctx.beginPath(); ctx.arc(tracer.x-tracer.r*.3,tracer.y-tracer.r*.3,tracer.r*.32,0,Math.PI*2); ctx.fill();
+  }
+  else if(mode==='md'){
+    /* bonds when cold */
+    if(T<.38){
+      ctx.strokeStyle='rgba(120,190,255,.16)'; ctx.lineWidth=1; ctx.beginPath();
+      const lim=MD.sig*1.3;
+      for(let i=0;i<PS.length;i++)for(let j=i+1;j<PS.length;j++){
+        const a=PS[i],b=PS[j],dx=b.x-a.x,dy=b.y-a.y;
+        if(Math.abs(dx)<lim&&Math.abs(dy)<lim&&dx*dx+dy*dy<lim*lim){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
+      }
+      ctx.stroke();
+    }
+    for(const p of PS){
+      const v=Math.hypot(p.vx,p.vy);
+      ctx.fillStyle=speedCol(v);
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+    }
+  }
+  else{
+    for(const p of PS){
+      ctx.fillStyle=p.kind==='A'?'rgba(89,210,255,.9)':'rgba(255,180,84,.9)';
+      ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+    }
+    if(barrier>0){
+      const gy=H*(1-barrier);
+      ctx.fillStyle='rgba(160,190,220,.35)';
+      ctx.fillRect(W/2-4,gy,8,H-gy);
+      ctx.fillStyle='rgba(220,235,250,.8)';
+      ctx.fillRect(W/2-4,gy,8,3);
+    }
+  }
+}
+
+/* ================= HUD ================= */
+let hudT=0;
+function hud(dt){
+  hudT-=dt; if(hudT>0)return; hudT=.25;
+  hT.textContent=T.toFixed(2);
+  if(mode==='brown'){
+    hM.textContent='布朗运动'; hN.textContent=PS.length;
+    hK.textContent='示踪位移';
+    hV.textContent=Math.hypot(tracer.x-W/2,tracer.y-H*.44).toFixed(0)+' px';
+  }else if(mode==='md'){
+    hM.textContent='分子相变'; hN.textContent=PS.length;
+    hK.textContent='相态';
+    hV.textContent=T<.25?'固态 · 晶格':T<.6?'液态':'气态';
+  }else{
+    hM.textContent='气体扩散'; hN.textContent=PS.length;
+    hK.textContent='混合度';
+    let al=0,ar=0,bl=0,br=0;
+    for(const p of PS){ if(p.kind==='A'){p.x<W/2?al++:ar++;}else{p.x<W/2?bl++:br++;} }
+    const mix=(2*Math.min(al,ar)/(al+ar)+2*Math.min(bl,br)/(bl+br))/2;
+    hV.textContent=(mix*100).toFixed(0)+' %';
+  }
+}
+
+/* ================= UI ================= */
+const gateBtn=document.getElementById('gate'), trailBtn=document.getElementById('trail');
+document.querySelectorAll('.seg button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-selected','false'));
+    b.setAttribute('aria-selected','true');
+    mode=b.dataset.m;
+    trailBtn.classList.toggle('hidden',mode!=='brown');
+    gateBtn.classList.toggle('hidden',mode!=='diff');
+    reinit();
+  });
+});
+document.getElementById('temp').addEventListener('input',e=>{ T=e.target.value/100; });
+document.getElementById('reset').addEventListener('click',reinit);
+trailBtn.addEventListener('click',()=>{
+  trailOn=!trailOn; trail=[];
+  trailBtn.textContent=trailOn?'轨迹 开':'轨迹 关';
+  trailBtn.classList.toggle('on',trailOn);
+});
+gateBtn.addEventListener('click',()=>{
+  barrierGone=true; gateBtn.disabled=true; gateBtn.textContent='隔板已抽出';
+});
+
+/* give each particle an index for MD pair dedup */
+function indexPS(){ for(let i=0;i<PS.length;i++)PS[i].idx=i; }
+
+/* ================= loop ================= */
+let last=0;
+function loop(t){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.03,(t-last)/1000||.016); last=t;
+  const sub=mode==='md'?3:1, h=dt/sub;
+  indexPS();
+  for(let s=0;s<sub;s++){
+    if(mode==='brown')stepBrown(h);
+    else if(mode==='md')stepMD(h);
+    else stepDiff(h);
+  }
+  draw(); hud(dt);
+}
+initBrown(); fit(); requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
