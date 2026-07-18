@@ -1,0 +1,19 @@
+# 大树模型材质
+
+newmtl bark
+Ka 1.0 1.0 1.0
+Kd 1.0 1.0 1.0
+Ks 0.03 0.03 0.03
+Ns 8
+illum 2
+map_Kd bark_texture.png
+
+newmtl leaf
+Ka 1.0 1.0 1.0
+Kd 1.0 1.0 1.0
+Ks 0.06 0.08 0.04
+Ns 14
+illum 2
+d 1.0
+map_Kd leaf_texture.png
+map_d leaf_texture.png

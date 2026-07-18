@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>大树三维模型查看器</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe3ee; }
+    #info {
+      position: absolute; top: 12px; left: 14px; color: #234; z-index: 10;
+      font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: rgba(255,255,255,.65); padding: 8px 14px; border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">大树三维模型 — 拖拽旋转 · 滚轮缩放 · 右键平移<br>
+    <small>需在本目录启动本地服务：<code>python3 -m http.server</code>，再打开本页</small></div>
+  <script type="importmap">
+  { "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9ec8e8);
+    scene.fog = new THREE.Fog(0xcfe3ee, 60, 160);
+
+    const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 500);
+    camera.position.set(14, 7.5, 18);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(devicePixelRatio);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 5.5, 0);
+    controls.maxPolarAngle = Math.PI * 0.52;
+    controls.update();
+
+    // 光照：半球环境光 + 带阴影的太阳光
+    scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x557044, 0.9));
+    const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
+    sun.position.set(-12, 22, 10);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -15; sun.shadow.camera.right = 15;
+    sun.shadow.camera.top = 15;   sun.shadow.camera.bottom = -15;
+    scene.add(sun);
+
+    // 草地
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(80, 64),
+      new THREE.MeshLambertMaterial({ color: 0x6d8f4e })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    // 加载大树模型
+    new MTLLoader().setPath('model/').load('tree.mtl', (mtl) => {
+      mtl.preload();
+      new OBJLoader().setMaterials(mtl).setPath('model/').load('tree.obj', (obj) => {
+        obj.traverse((c) => {
+          if (!c.isMesh) return;
+          c.castShadow = true;
+          c.receiveShadow = true;
+          const mats = Array.isArray(c.material) ? c.material : [c.material];
+          for (const m of mats) {
+            if (m.name === 'leaf') {           // 树叶：双面 + 透明镂空
+              m.side = THREE.DoubleSide;
+              m.alphaTest = 0.5;
+              m.transparent = false;
+            }
+          }
+        });
+        scene.add(obj);
+      });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    (function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    })();
+  </script>
+</body>
+</html>
